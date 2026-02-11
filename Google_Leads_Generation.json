@@ -1,0 +1,227 @@
+{
+  "name": "Google Leads Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -200,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_SHEET_NAME",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b2b2b2b2-c3c3-d4d4-e5e5-f6f6f6f6f6f6",
+      "name": "ICP Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        20,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const row = item.json;\n\n  item.json.apiQuery = {\n    vertical: row.vertical,\n    country: row.country,\n    minEmployees: row.min_employees ? Number(row.min_employees) : 0,\n    maxEmployees: row.max_employees ? Number(row.max_employees) : null,\n    minTrafficRank: row.min_traffic_rank ? Number(row.min_traffic_rank) : null,\n  };\n\n  const vertical = (row.vertical || \"\").trim();\n  const country = (row.country || \"\").trim();\n  const notes = (row.notes || \"\").trim();\n\n  item.json.searchQuery = `${vertical} ${notes} ${country} online`;\n\n  return item;\n});"
+      },
+      "id": "c3c3c3c3-d4d4-e5e5-f6f6-a7a7a7a7a7a7",
+      "name": "Build company API query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.scrapeless.com/api/v1/scraper/request",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-token",
+              "value": "YOUR_SCRAPELESS_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"actor\": \"scraper.google.search\",\n  \"input\": {\n    \"q\": $json.searchQuery,\n    \"hl\": \"en\",\n    \"gl\": \"us\",\n    \"google_domain\": \"google.com\",\n    \"num\": 20\n  }\n} }}",
+        "options": {}
+      },
+      "id": "d4d4d4d4-e5e5-f6f6-a7a7-b8b8b8b8b8b8",
+      "name": "Scrapeless Google Search API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        460,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const data = item.json;\n  const icp = $item(i).$node[\"Build company API query\"].json;\n\n  const results =\n    data.organic_results ||\n    data.results ||\n    data.search_results ||\n    [];\n\n  for (const r of results) {\n    const url = r.link || r.url || \"\";\n    const domain =\n      (r.domain || \"\") ||\n      (url ? url.replace(/^https?:\\/\\//, \"\").split(\"/\")[0] : \"\");\n\n    out.push({\n      json: {\n        domain,\n        url,\n        title: r.title || \"\",\n        snippet: r.snippet || r.description || \"\",\n        position: r.position ?? null,\n        vertical: icp.vertical,\n        country: icp.country,\n        minEmployees: icp.apiQuery?.minEmployees ?? null,\n        maxEmployees: icp.apiQuery?.maxEmployees ?? null,\n        notes: icp.notes || \"\"\n      }\n    });\n  }\n}\n\nreturn out;"
+      },
+      "id": "e5e5e5e5-f6f6-a7a7-b8b8-c9c9c9c9c9c9",
+      "name": "Code in JavaScript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_RESULTS_SHEET_NAME",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "domain": "={{ $json.domain }}",
+            "url": "={{ $json.url }}",
+            "title": "={{ $json.title }}",
+            "snippet": "={{ $json.snippet }}",
+            "vertical": "={{ $json.vertical }}",
+            "country": "={{ $json.country }}",
+            "minEmployees": "={{ $json.minEmployees }}",
+            "maxEmployees": "={{ $json.maxEmployees }}",
+            "notes": "={{ $json.notes }}",
+            "position": "={{ $json.position }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "domain", "displayName": "domain", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "url", "displayName": "url", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "title", "displayName": "title", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "snippet", "displayName": "snippet", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "vertical", "displayName": "vertical", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "country", "displayName": "country", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "minEmployees", "displayName": "minEmployees", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "maxEmployees", "displayName": "maxEmployees", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "notes", "displayName": "notes", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "position", "displayName": "position", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f6f6f6f6-a7a7-b8b8-c9c9-d0d0d0d0d0d0",
+      "name": "Append row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        900,
+        460
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "ICP Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ICP Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build company API query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build company API query": {
+      "main": [
+        [
+          {
+            "node": "Scrapeless Google Search API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrapeless Google Search API": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-01-01T00:00:00.000Z",
+  "active": false,
+  "id": "placeholder-workflow-id-2",
+  "meta": {
+    "instanceId": ""
+  }
+}
